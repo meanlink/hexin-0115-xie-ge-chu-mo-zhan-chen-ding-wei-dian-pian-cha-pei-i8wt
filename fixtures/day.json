@@ -1,0 +1,125 @@
+{
+  "intake": [
+    [
+      "register-relief",
+      "admin",
+      {
+        "relief": "relief-B",
+        "case_room": "west",
+        "mouth": 25,
+        "depth": 10,
+        "limit_force": 120,
+        "finish": "cork"
+      }
+    ],
+    [
+      "receive-pads",
+      "operator",
+      {
+        "pad": "pad-4",
+        "lot": "CP",
+        "width": 25,
+        "depth": 8,
+        "stiffness": 28,
+        "finish": "cork",
+        "remaining": 3
+      }
+    ],
+    [
+      "read-caliper",
+      "operator",
+      {
+        "measurement": "cal-7",
+        "pad": "pad-4",
+        "measured_width": 25,
+        "measured_depth": 8,
+        "press_force": 52,
+        "operator": "Nora"
+      }
+    ]
+  ],
+  "scenario": [
+    [
+      "02-compatible",
+      "compatible-pads",
+      "viewer",
+      {
+        "relief": "relief-B"
+      },
+      200,
+      {
+        "count": 1,
+        "reason": "fit"
+      }
+    ],
+    [
+      "03-prove",
+      "prove-fit",
+      "operator",
+      {
+        "pair": "fit-5",
+        "relief": "relief-B",
+        "pad": "pad-4",
+        "measurement": "cal-7",
+        "expected_version": 1
+      },
+      200,
+      {
+        "expected_version": 1
+      }
+    ],
+    [
+      "mount",
+      "mount-spacer",
+      "admin",
+      {
+        "fixing": "h-7",
+        "pair": "fit-5",
+        "case_room": "west",
+        "pair_generation": 1
+      },
+      200,
+      {
+        "pair": "fit-5"
+      }
+    ],
+    [
+      "inventory",
+      "pad-record",
+      "viewer",
+      {
+        "pad": "pad-4"
+      },
+      200,
+      {
+        "remaining": 2
+      }
+    ],
+    [
+      "04-recall",
+      "recall-pads",
+      "admin",
+      {
+        "pad": "pad-4",
+        "revision": 2
+      },
+      200,
+      {
+        "state": "recall"
+      }
+    ],
+    [
+      "05-need-new",
+      "compatible-pads",
+      "viewer",
+      {
+        "relief": "relief-B"
+      },
+      200,
+      {
+        "count": 0,
+        "reason": "need_new_sample"
+      }
+    ]
+  ]
+}
