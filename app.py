@@ -17,6 +17,7 @@ def parser():
     commands = root.add_subparsers(dest="action", required=True)
     commands.add_parser("seed", help="Install demo records without resetting existing state")
     commands.add_parser("demo", help="Replay the business example in a temporary database")
+    commands.add_parser("shift", help="Replay the shift rebound-sampling scenario and latency contract")
     commands.add_parser("api", help="Serve the authenticated HTTP API")
     commands.add_parser("gateway", help="Forward HTTP traffic to the API container")
     call = commands.add_parser("call", help="Invoke a business command on the local database")
@@ -48,6 +49,14 @@ def demo():
             return module.demo(conn)
 
 
+def shift(path=None):
+    module = import_module("domain.shift")
+    if path is not None:
+        return module.replay(path)
+    with TemporaryDirectory(prefix="service-shift-") as directory:
+        return module.replay(Path(directory) / "shift.sqlite3")
+
+
 def main(argv=None):
     args = parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO)
@@ -60,6 +69,8 @@ def main(argv=None):
             outcome = seed(args.database)
         elif args.action == "demo":
             outcome = demo()
+        elif args.action == "shift":
+            outcome = shift(args.database)
         elif args.action == "health":
             return 0 if services.healthy(args.service) else 1
         elif args.action == "monitor":

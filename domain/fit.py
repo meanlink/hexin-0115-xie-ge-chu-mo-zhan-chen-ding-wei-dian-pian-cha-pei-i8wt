@@ -2,22 +2,63 @@
 from domain.inputs import fail, integer, one, rows, text
 
 
+def pair_still_valid(conn, relief, pad, measurement, expected_version, relief_revision):
+    """按凭证引用的那份留样直接复核，不依赖是否又有更新的同值复测读数。
+
+    原留样仍有效（未作废/封存、版次未变）且三个硬筛仍成立时，
+    原配合凭证即可继续试装——即使同一垫款后来又照原数复测过很多遍。
+    """
+    item = conn.execute('SELECT * FROM reliefs WHERE relief=?', (relief,)).fetchone()
+    gauge = conn.execute('SELECT * FROM measurements WHERE measurement=?', (measurement,)).fetchone()
+    stock = conn.execute('SELECT * FROM pads WHERE pad=?', (pad,)).fetchone()
+    if item is None or gauge is None or stock is None:
+        return False
+    if item['state'] != 'mountable' or item['revision'] != relief_revision:
+        return False
+    if gauge['status'] != 'calibrated' or gauge['version'] != expected_version:
+        return False
+    if gauge['pad'] != pad or stock['state'] != 'useful' or stock['remaining'] <= 0:
+        return False
+    if stock['finish'] != item['finish']:
+        return False
+    if gauge['press_force'] > item['limit_force']:
+        return False
+    if abs(gauge['measured_width'] - item['mouth']) > 1:
+        return False
+    if gauge['measured_depth'] > item['depth'] or item['depth'] - gauge['measured_depth'] > 5:
+        return False
+    return True
+
+
 def prove_fit(conn, body, role):
     pair = text(body, 'pair')
     relief = text(body, 'relief')
     pad = text(body, 'pad')
     measurement = text(body, 'measurement')
     expected_version = integer(body, 'expected_version', 1)
-    current=compatible_pads(conn,{'relief':relief},role)
-    proof=next((x for x in current['pairs'] if x['pad']==pad and x['measurement']==measurement),None)
-    if proof is None or proof['version']!=expected_version:
-        fail('No calibrated pairing under the current exhibit constraints',code='fit_invalid')
+    item = one(conn, 'SELECT * FROM reliefs WHERE relief=?', (relief,))
+    gauge = one(
+        conn,
+        'SELECT * FROM measurements WHERE measurement=?',
+        (measurement,),
+        'Unknown measurements reference',
+    )
+    # 原留样仍有效即可凭原证试装；是否存在更新的复测读数不影响该凭证。
+    if (
+        gauge['pad'] != pad
+        or gauge['status'] != 'calibrated'
+        or gauge['version'] != expected_version
+        or not pair_still_valid(
+            conn, relief, pad, measurement, expected_version, item['revision'],
+        )
+    ):
+        fail('No calibrated pairing under the current exhibit constraints', code='fit_invalid')
 
     row_id = conn.execute(
         'INSERT INTO fit_trials (pair, relief, pad, measurement, expected_version) VALUES (?, ?, ?, ?, ?)',
         (pair, relief, pad, measurement, expected_version,),
     ).lastrowid
-    conn.execute('UPDATE fit_trials SET relief_revision=? WHERE pair=?',(proof['relief_revision'],pair))
+    conn.execute('UPDATE fit_trials SET relief_revision=? WHERE pair=?', (item['revision'], pair))
     recorded = one(
         conn,
         'SELECT pair, relief, pad, measurement, expected_version FROM fit_trials WHERE rowid=?',

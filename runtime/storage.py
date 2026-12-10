@@ -3,11 +3,15 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 import sqlite3
+import threading
 
 from runtime.errors import BusinessError
 
 BASE = Path(__file__).resolve().parents[1]
 DOMAIN = BASE / "domain"
+
+# 线程内只读连接：高频在线查询复用连接，避免每请求开关连接。
+_READ_LOCAL = threading.local()
 
 
 def location():
@@ -86,3 +90,34 @@ def transaction(path=None, *, write=True):
         raise
     finally:
         conn.close()
+
+
+def read_connection(path=None):
+    """返回线程内按数据库路径复用的只读连接。
+
+    连接本身复用，避免每请求开关连接；每次请求另开一个只读事务，
+    提交时仅释放读快照，WAL 下下一次读取总能看到最近一次已提交写入。
+    """
+    target = str(Path(path) if path is not None else location())
+    holder = getattr(_READ_LOCAL, "pool", None)
+    if holder is None:
+        holder = {}
+        _READ_LOCAL.pool = holder
+    conn = holder.get(target)
+    if conn is None:
+        conn = connect(target)
+        conn.execute("PRAGMA query_only=ON")
+        holder[target] = conn
+    return conn
+
+
+@contextmanager
+def read_transaction(path=None):
+    conn = read_connection(path)
+    try:
+        conn.execute("BEGIN")
+        yield conn
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise

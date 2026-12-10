@@ -1,5 +1,6 @@
 """试装签单。"""
 from domain.inputs import fail, integer, one, rows, text
+from domain.fit import pair_still_valid
 
 
 def mount_spacer(conn, body, role):
@@ -10,10 +11,15 @@ def mount_spacer(conn, body, role):
     proof=one(conn,'SELECT f.*,r.case_room FROM fit_trials f JOIN reliefs r USING(relief) WHERE f.pair=?',(pair,))
     if proof['case_room']!=case_room or proof['generation']!=pair_generation or proof['state']!='verified':
         fail('Confirm the current study fit and gallery room',code='stale_fit')
-    live=compatible_pads(conn,{'relief':proof['relief']},role)
-    if not any((p['pad'],p['measurement'],p['version'],p['relief_revision'])==
-               (proof['pad'],proof['measurement'],proof['expected_version'],proof['relief_revision']) for p in live['pairs']):
+    # 直接复核凭证引用的那份留样：同值复测读数不会让原凭证失效。
+    if not pair_still_valid(
+        conn, proof['relief'], proof['pad'], proof['measurement'],
+        proof['expected_version'], proof['relief_revision'],
+    ):
         fail('Current measurements no longer support the fitting',code='fit_invalid')
+    # 本班已定下的抽验批处于冻结：即便配合凭证仍有效，该批垫片也一片不得领用。
+    from domain.shift import assert_pad_not_held
+    assert_pad_not_held(conn, proof['pad'])
 
     row_id = conn.execute(
         'INSERT INTO mountings (fixing, pair, case_room, pair_generation) VALUES (?, ?, ?, ?)',
@@ -121,10 +127,6 @@ def replacement_slots(conn, body, role):
         'count': len(data),
         'truncated': len(data) == 100,
     }
-
-
-
-from domain.fit import compatible_pads
 
 
 def reinspect_mountings(conn,body,role):

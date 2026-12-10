@@ -38,6 +38,11 @@ def invoke(command, body, role, path=None, request_key=None):
     # Authorization-sensitive reads must see the currently committed policy.
     if command in getattr(domain, "NO_REPLAY", ()):
         request_key = None
+    # 高频只读查询走线程内复用连接上的只读事务：不写审计事件、不做写提交，
+    # 以满足同机连查的毫秒级契约；其余命令保持原有短事务与事件语义。
+    if command in getattr(domain, "FAST_READONLY", ()):
+        with storage.read_transaction(path) as conn:
+            return handler(conn, body, role)
     with storage.transaction(path) as conn:
         if request_key:
             old = conn.execute(
